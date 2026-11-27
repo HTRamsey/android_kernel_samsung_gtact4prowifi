@@ -1423,7 +1423,8 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 	qs->attr.revision = devm_kasprintf(&pdev->dev, GFP_KERNEL, "%u.%u",
 					   SOCINFO_MAJOR(le32_to_cpu(info->ver)),
 					   SOCINFO_MINOR(le32_to_cpu(info->ver)));
-	qs->attr.soc_id = kasprintf(GFP_KERNEL, "%d", socinfo_get_id());
+	if (!qs->attr.soc_id || !qs->attr.revision)
+		return -ENOMEM;
 
 	if (socinfo_format >= SOCINFO_VERSION(0, 16)) {
 		machine = socinfo_machine(le32_to_cpu(info->id));
