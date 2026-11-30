@@ -680,7 +680,7 @@ static void print_tcs_info(struct rsc_drv *drv, int tcs_id, unsigned long *accl)
 	struct tcs_group *tcs_grp = get_tcs_from_index(drv, tcs_id);
 	const struct tcs_request *req = get_req_from_tcs(drv, tcs_id);
 	unsigned long cmds_enabled;
-	u32 addr, data, msgid, sts, irq_sts;
+	u32 addr, data, msgid, sts, irq_sts, irq_enable;
 	bool in_use = test_bit(tcs_id, drv->tcs_in_use);
 	int i;
 
@@ -694,13 +694,15 @@ static void print_tcs_info(struct rsc_drv *drv, int tcs_id, unsigned long *accl)
 
 	data = read_tcs_reg(drv, RSC_DRV_CONTROL, tcs_id, 0);
 	irq_sts = read_tcs_reg(drv, RSC_DRV_IRQ_STATUS, 0, 0);
+	irq_enable = read_tcs_reg(drv, RSC_DRV_IRQ_ENABLE, 0, 0);
 	pr_warn("Request: tcs-in-use:%s active_tcs=%s(%d) state=%d wait_for_compl=%u]\n",
 		(in_use ? "YES" : "NO"),
 		((tcs_grp->type == ACTIVE_TCS) ? "YES" : "NO"),
 		tcs_grp->type, req->state, req->wait_for_compl);
-	pr_warn("TCS=%d [ctrlr-sts:%s amc-mode:0x%x irq-sts:%s]\n",
+	pr_warn("TCS=%d [ctrlr-sts:%s amc-mode:0x%x irq-sts:%s irq-enabled:%d]\n",
 		tcs_id, sts ? "IDLE" : "BUSY", data,
-		(irq_sts & BIT(tcs_id)) ? "COMPLETED" : "PENDING");
+		(irq_sts & BIT(tcs_id)) ? "COMPLETED" : "PENDING",
+		!!(irq_enable & BIT(tcs_id)));
 
 	for_each_set_bit(i, &cmds_enabled, MAX_CMDS_PER_TCS) {
 		addr = read_tcs_reg(drv, RSC_DRV_CMD_ADDR, tcs_id, i);
@@ -711,15 +713,24 @@ static void print_tcs_info(struct rsc_drv *drv, int tcs_id, unsigned long *accl)
 			i, addr, data, msgid, sts);
 		if (!(sts & CMD_STATUS_ISSUED))
 			continue;
-		if (!(sts & CMD_STATUS_COMPL))
+		if ((msgid & CMD_MSGID_RESP_REQ) && !(sts & CMD_STATUS_COMPL))
 			*accl |= BIT(ACCL_TYPE(addr));
 	}
+}
+
+/* Preserve a failed IRQ query as a negative errno in the timeout report. */
+static int rpmh_irq_state(unsigned int irq, enum irqchip_irq_state which)
+{
+	bool state;
+	int ret;
+
+	ret = irq_get_irqchip_state(irq, which, &state);
+	return ret ? ret : state;
 }
 
 void rpmh_rsc_debug(struct rsc_drv *drv, struct completion *compl)
 {
 	struct irq_data *rsc_irq_data = irq_get_irq_data(drv->irq);
-	bool irq_sts;
 	int i;
 	int busy = 0;
 	unsigned long accl = 0;
@@ -739,22 +750,23 @@ void rpmh_rsc_debug(struct rsc_drv *drv, struct completion *compl)
 		return;
 	}
 
-	irq_get_irqchip_state(drv->irq, IRQCHIP_STATE_PENDING, &irq_sts);
-	pr_warn("HW IRQ %lu is %s at GIC\n", rsc_irq_data->hwirq,
-		irq_sts ? "PENDING" : "NOT PENDING");
-	pr_warn("Completion is %s to finish\n",
-		completion_done(compl) ? "PENDING" : "NOT PENDING");
+	pr_warn("HW IRQ %lu: pending=%d active=%d masked=%d affinity=%*pbl online=%*pbl\n",
+		rsc_irq_data->hwirq,
+		rpmh_irq_state(drv->irq, IRQCHIP_STATE_PENDING),
+		rpmh_irq_state(drv->irq, IRQCHIP_STATE_ACTIVE),
+		rpmh_irq_state(drv->irq, IRQCHIP_STATE_MASKED),
+		cpumask_pr_args(irq_data_get_effective_affinity_mask(rsc_irq_data)),
+		cpumask_pr_args(cpu_online_mask));
+	pr_warn("Software completion done=%d\n", completion_done(compl));
 
 	for_each_set_bit(i, &accl, ARRAY_SIZE(accl_str)) {
 		strlcat(str, accl_str[i], sizeof(str));
 		strlcat(str, " ", sizeof(str));
 	}
 
-	if (busy && !irq_sts)
-		pr_warn("ERROR:Accelerator(s) { %s } at AOSS did not respond\n",
-			str);
-	else if (irq_sts)
-		pr_warn("ERROR:Possible lockup in Linux\n");
+	if (accl)
+		pr_warn("Requested responses outstanding: accelerator mask=%#lx { %s}\n",
+			accl, str);
 
 	/*
 	 * The TCS(s) are busy waiting, we have no way to recover from this.
