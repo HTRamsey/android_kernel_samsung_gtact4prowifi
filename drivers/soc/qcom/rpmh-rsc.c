@@ -294,10 +294,13 @@ static irqreturn_t tcs_tx_done(int irq, void *p)
 		ipc_log_string(drv->ipc_log_ctx,
 			       "IRQ response: m=%d err=%d", i, err);
 
-		/* Clear AMC trigger & enable modes and
-		 * disable interrupt for this TCS
+		/*
+		 * If a wake TCS was borrowed for active votes, clear the
+		 * AMC trigger & enable modes. SM7325 has dedicated active
+		 * TCSes, so as in stock T630XXSBDZH5 this is skipped there.
 		 */
-		__tcs_set_trigger(drv, i, false);
+		if (!drv->tcs[ACTIVE_TCS].num_tcs)
+			__tcs_set_trigger(drv, i, false);
 skip:
 		/* Reclaim the TCS */
 		write_tcs_reg(drv, RSC_DRV_CMD_ENABLE, i, 0);
