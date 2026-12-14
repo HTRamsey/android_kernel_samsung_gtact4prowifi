@@ -1,6 +1,6 @@
 ccflags-y := -Wformat
 
-ifdef CONFIG_SEC_A73XQ_PROJECT
+ifneq ($(CONFIG_SEC_A73XQ_PROJECT)$(CONFIG_SEC_GTACT4PROWIFI_PROJECT),)
 
 obj-$(CONFIG_DIRECT_CHARGING)		+= sec-direct-charger.o
 sec-direct-charger-$(CONFIG_DIRECT_CHARGING)	+= a73xq/sb_pass_through.o a73xq/sec_direct_charger.o
