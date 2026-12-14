@@ -36,3 +36,15 @@ config MACH_A73XQ_EUR_OPEN
 	help
 	  Support for Samsung A73XQ EUR OPEN device.
 
+
+config SEC_GTACT4PROWIFI_PROJECT
+	default n
+	bool "Samsung GTACT4PROWIFI Project"
+	help
+	  Support for Samsung GTACT4PROWIFI Project
+
+config MACH_GTACT4PROWIFI_EUR_OPEN
+	default n
+	bool "Samsung GTACT4PROWIFI EUR OPEN"
+	help
+	  Support for Samsung GTACT4PROWIFI EUR OPEN device.
