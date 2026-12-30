@@ -101,11 +101,17 @@ static void write_tcs_reg(struct rsc_drv *drv, int reg, int tcs_id, u32 data)
 static void write_tcs_reg_sync(struct rsc_drv *drv, int reg, int tcs_id,
 			       u32 data)
 {
+	unsigned int retries = 0;
+
 	writel(data, drv->tcs_base + reg + RSC_DRV_TCS_OFFSET * tcs_id);
 	for (;;) {
 		if (data == readl(drv->tcs_base + reg +
 				  RSC_DRV_TCS_OFFSET * tcs_id))
 			break;
+		/* Report a stalled write without reclaiming a live TCS. */
+		if (unlikely(++retries == 1000))
+			pr_warn_ratelimited("%s: TCS %d reg %#x still waiting for %#x\n",
+					    drv->name, tcs_id, reg, data);
 		udelay(1);
 	}
 }
